@@ -1,0 +1,14 @@
+build/
+managed_components/
+sdkconfig
+sdkconfig.old
+dependencies.lock
+__pycache__/
+.venv/
+logs/
+.DS_Store
+*.kicad_prl
+*-backups/
+fp-info-cache
+*.FCBak
+*.egg-info/

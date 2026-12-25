@@ -1,0 +1,33 @@
+Group,Component,Spec,Quantity
+Motion,Stepper motor,"NEMA 17, JK42HS34-0316, 1.8 deg, 34 mm body",3
+Motion,Magnet,"Neodymium disc, 3 x 1.5 mm",51
+Motion,Steel ball,2 mm,12
+Motion,Rod tube,"2.5 mm outside, 1.5 mm inside, 71 mm long, all equal",6
+Motion,Elastic cord,1 mm polyurethane,1.2 m
+Fasteners,Countersunk screw,M3 x 16,12
+Fasteners,Countersunk screw,M3 x 10,31
+Fasteners,Countersunk screw,M3 x 6,3
+Fasteners,Grub screw,M3 x 6,6
+Fasteners,Socket head screw,M2 x 8,12
+Fasteners,Dowel pin,2 x 8 mm,15
+Fasteners,Heat-set insert,M3 (3.5 x 5.5 mm hole),22
+Fasteners,Rubber foot,12 mm stick-on,4
+Electronics,Microcontroller board,ESP32-S3-DevKitC-1,1
+Electronics,Magnetic encoder board,AS5600,3
+Electronics,Motor driver board,TB6612FNG,3
+Electronics,Buck converter board,"MP1584, set to 5.0 V",1
+Electronics,Schottky diode,1N5819,2
+Electronics,Electrolytic capacitor,470 uF 25 V,3
+Electronics,Ceramic capacitor,10 uF 16 V,1
+Electronics,Ceramic capacitor,100 nF,3
+Electronics,Resistor (optional),4.7 kohm,6
+Electronics,Screw terminal,"2 pins, 5.08 mm",1
+Electronics,Pin headers and sockets,2.54 mm,1 set
+Electronics,Jumper cap (JP1),2.54 mm,1
+Electronics,DC adapter,"9 V, 1 A, centre positive",1
+Electronics,Wire,22 AWG and jumper leads,1 set
+Consumables,Threadlocker,Medium strength,1
+Consumables,CA glue,Any,1
+Tools,Countersunk screw (tube clamp),M3 x 20,8
+Tools,Countersunk screw (tube clamp),M3 x 10,2
+Total,"Rough cost, without printing and PCB",about INR 6000,
