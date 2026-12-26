@@ -1,0 +1,3 @@
+# name,   type, subtype, offset,  size
+nvs,      data, nvs,     0x9000,  0x10000
+factory,  app,  factory, 0x20000, 0x100000
