@@ -27,6 +27,9 @@ typedef struct {
     int   dir;
     bool  rest;                         /* close enough, correction frozen */
     float off_s;                        /* how long too far off */
+    float off_deg;                      /* this far off is a fault */
+    bool  follow;                       /* the goal comes from servo_follow */
+    float turn;                         /* where the goal last changed direction */
     uint32_t epoch;
 } servo_t;
 
@@ -34,6 +37,10 @@ typedef struct {
 void servo_start(servo_t *s, const calib_t *homed, int32_t counts, uint32_t epoch);
 /* false = refused: not on, or too close to a stop */
 bool servo_move(servo_t *s, float target, float speed);
+/* Instead of servo_move: gives the goal for the next tick, every tick. */
+void servo_follow(servo_t *s, float goal, float dt);
+/* One step along a smooth way to a target: limited speed and acceleration, no overshoot. */
+void smooth_step(float *at, float *vel, float target, float speed, float accel, float dt);
 void servo_tick(servo_t *s, float dt, bool online, int32_t counts, uint32_t epoch);
 /* what the coils get, in the same scale as calib_t.p */
 static inline float servo_p(const servo_t *s) { return s->field - s->offset; }

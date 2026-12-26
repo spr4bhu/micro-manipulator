@@ -79,4 +79,18 @@ positions from both sides, then checks that they hold still.
 
 When all three tests pass, unplug the power and finish the **[3D assembly guide](https://spr4bhu.github.io/projects/micro-manipulator/assembly/#step-13)**, steps 13 to 20.
 
+## 7. Move the stage
+
+Measure your rods without the balls and put the length in `firmware/components/core/geometry.h`. Turn the horns roughly to the middle
+by hand, then:
+
+```sh
+scripts/stage.sh flash
+scripts/stage.sh centre
+scripts/stage.sh grow
+```
+
+`centre` takes the stage to the middle. `grow` makes the moves bigger step by step, so you find out how far your build goes before a
+ball lifts. After that, `scripts/stage.sh move 0.2 0 0` goes to any place in mm.
+
 Take the rods off again before you repeat a calibration or a sweep: the horns swing from one end to the other.

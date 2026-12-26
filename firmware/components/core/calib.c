@@ -12,12 +12,15 @@
 #define SETTLE_DEG     1.0f         /* after a reversal friction has to turn round first */
 #define MAX_OFF_DEG    2.4f         /* horn away from the field; it jumps at 3.6 */
 #define CHECK_RMS      0.10f
+#define SLIP_MAX       0.6f         /* the next place that fits is 1.3 deg off */
+#define FRICTION_MAX   0.8f         /* a horn that does not move at all shows 1.2 */
 #define TRAVEL_MIN     75.0f
 #define TRAVEL_MAX     92.0f
 
 typedef enum { FIND, GO, BUILD, COMPUTE, CHECK, FINISH } op_t;
 typedef enum { REL, FROM_LEFT, FROM_RIGHT } from_t;
-typedef enum { NOTHING = 0, SET_LEFT, SET_RIGHT, BEGIN_TABLE, REP_LEFT, REP_RIGHT, USE_SAVED } then_t;
+typedef enum { NOTHING = 0, SET_LEFT, SET_RIGHT, BEGIN_TABLE, REP_LEFT, REP_RIGHT, USE_SAVED,
+               READ_LEFT, READ_RIGHT } then_t;
 typedef struct { op_t op; from_t from; float to, speed; then_t then; } step_t;
 
 #define REPEAT  { GO, FROM_LEFT, 4, 20, NOTHING }, { FIND, REL, -8, 5, REP_LEFT }, \
@@ -42,9 +45,14 @@ static const step_t HOME[] = {
     { GO, FROM_LEFT, 42, 20, NOTHING }, { FINISH, REL, 0, 0, NOTHING },
 };
 
+static const step_t HERE[] = {
+    { GO, REL, 1.2f, 4, NOTHING }, { GO, REL, -2.4f, 4, READ_LEFT }, { GO, REL, 2.4f, 4, READ_RIGHT },
+    { FINISH, REL, 0, 0, NOTHING },
+};
+
 static const step_t *now(const calib_t *c)
 {
-    return (c->home ? HOME : c->quick ? QUICK : FULL) + c->step;
+    return (c->here ? HERE : c->home ? HOME : c->quick ? QUICK : FULL) + c->step;
 }
 
 static void next(calib_t *c)
@@ -84,6 +92,65 @@ void calib_start_home(calib_t *c, const cal_data_t *saved, uint32_t epoch)
 {
     calib_start(c, NULL, saved, epoch);
     c->home = true;
+}
+
+void calib_start_here(calib_t *c, const cal_data_t *saved, uint32_t epoch)
+{
+    calib_start(c, NULL, saved, epoch);
+    c->here = true;
+}
+
+int calib_turns(const cal_data_t *saved, int32_t counts)
+{
+    float best = 1e9f;
+    int turns = 0;
+    const int most = abs(counts - saved->table.first) / 4096 + 9;
+    for (int n = -most; n <= most; n++) {
+        float deg;
+        enc_table_eval(&saved->table, counts - 4096 * n, &deg);
+        if (fabsf(deg - saved->travel_deg / 2) < best) {
+            best = fabsf(deg - saved->travel_deg / 2);
+            turns = n;
+        }
+    }
+    return turns;
+}
+
+static void move_table(calib_t *c, int turns)
+{
+    c->data.table.first += turns * 4096;
+    c->data.left_counts += turns * 4096;
+}
+
+/* the place closest to the middle that fits the encoder, and the coil angle that belongs to it */
+static void guess_place(calib_t *c, int32_t counts)
+{
+    float deg;
+    move_table(c, calib_turns(&c->data, counts));
+    enc_table_eval(&c->data.table, counts, &deg);
+    c->p = deg - c->data.phase_deg;
+}
+
+/* the horn moved both ways, so friction cancels: does this place fit the coils too, or one or two encoder turns further? */
+static void find_place(calib_t *c, int32_t counts)
+{
+    static const int TRY[] = { 0, 1, -1, 2, -2 };
+    for (int k = 0; k < 5; k++) {
+        float deg;
+        enc_table_eval(&c->data.table, counts - 4096 * TRY[k], &deg);
+        const float going_right = deg - c->p, offset = going_right + c->friction_deg;
+        const float slip = remainderf(offset - c->data.phase_deg, CAL_CYCLE_DEG);
+        if (k == 0) {
+            c->shift_deg = slip;                /* to report, if nothing fits */
+        }
+        if (fabsf(slip) < SLIP_MAX) {
+            move_table(c, TRY[k]);
+            c->offset = offset;
+            c->shift_deg = slip;
+            return;
+        }
+    }
+    calib_stop(c, CAL_PLACE);
 }
 
 void calib_stop(calib_t *c, cal_end_t why)
@@ -211,6 +278,9 @@ void calib_tick(calib_t *c, float dt, bool online, int32_t counts, uint32_t epoc
         return;                                 /* holding still */
     }
     if (c->t < 0 || c->t < 2 * RAMP_S) {        /* current up, then let the horn settle on the field */
+        if (c->t < 0 && c->here) {
+            guess_place(c, counts);
+        }
         c->t = c->t < 0 ? 0 : c->t + dt;
         c->amp = fminf(c->t / RAMP_S, 1);
         if (c->t >= 2 * RAMP_S) {
@@ -226,6 +296,11 @@ void calib_tick(calib_t *c, float dt, bool online, int32_t counts, uint32_t epoc
         c->offset = deg - c->p + c->data.lag_deg;   /* again, away from the stop; the last move went right */
         c->end = CAL_OK;
         c->state = CAL_DONE;                    /* the caller takes over with the current on */
+        return;
+    }
+    if (s->op == FINISH && c->here) {
+        c->end = CAL_OK;
+        c->state = CAL_DONE;
         return;
     }
     if (s->op == FINISH) {
@@ -258,6 +333,22 @@ void calib_tick(calib_t *c, float dt, bool online, int32_t counts, uint32_t epoc
         set_ref(c, counts);
         if (s->then == BEGIN_TABLE) {
             enc_table_begin(c->b, c->left_c, c->right_c);
+        } else if (s->then == READ_LEFT) {
+            float deg;
+            enc_table_eval(&c->data.table, counts, &deg);
+            c->going_left = deg - c->p;
+        } else if (s->then == READ_RIGHT) {
+            float deg;
+            enc_table_eval(&c->data.table, counts, &deg);
+            c->friction_deg = (c->going_left - (deg - c->p)) / 2;
+            if (fabsf(c->friction_deg) > FRICTION_MAX) {
+                calib_stop(c, CAL_STUCK);
+            } else {
+                find_place(c, counts);
+            }
+            if (c->state != CAL_RUN) {
+                return;
+            }
         }
         c->step++;
         next(c);
@@ -295,6 +386,7 @@ const char *calib_end_name(cal_end_t e)
 {
     static const char *const N[CAL_END_NUM] = { "ok", "encoder lost", "horn did not follow the motor", "stop not found",
         "wrong travel", "bad table", "check pass too far off", "left stop moved", "no saved calibration", "stopped",
-        "computer not heard" };
+        "computer not heard", "cannot tell where the horn is: centre it by hand",
+        "horn does not move freely" };
     return (unsigned)e < CAL_END_NUM ? N[e] : "?";
 }

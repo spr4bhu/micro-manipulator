@@ -1,6 +1,6 @@
 import time
 
-from micromanipulator.board import MOTORS, Board, BoardError, motor_mask
+from micromanipulator.board import MOTORS, Board, BoardError, RefusedError, motor_mask
 
 LOWEST = 5.0  # deg from the left stop; the firmware refuses the last 4 deg before a stop
 HIGHEST = 79.0
@@ -44,6 +44,8 @@ class Status:
 class Stage:
     """The three motors in closed loop. Needs firmware 3_servo and a saved calibration."""
 
+    FLASH = "scripts/servo.sh flash"
+
     def __init__(self, board=None, log=None):
         self.board = board or Board()
         self.log = log  # csv writer: gets every sample
@@ -66,7 +68,7 @@ class Stage:
         deadline = time.time() + timeout
         while self.status is None:
             if time.time() > deadline:
-                raise BoardError("No answer. Flash it first: scripts/servo.sh flash")
+                raise BoardError(f"No answer. Flash it first: {self.FLASH}")
             self.read()
         return self.status
 
@@ -107,19 +109,23 @@ class Stage:
         if not line:
             return None
         kind, *fields = line.split(",")
-        if kind == "O":
-            motor, reason = fields[0], fields[1]
-            raise BoardError(f"all motors off: {reason}" + (f" (motor {motor})" if motor != "0" else ""))
-        if kind == "?":
-            raise BoardError("the board refused the command")
         try:
-            if kind == "I" and len(fields) == 5:
-                self.status = Status(*[int(field) for field in fields])
-            elif kind == "E" and len(fields) == 7:
+            if kind == "E" and len(fields) == 7:
                 sample = Sample.parse(fields)
                 if self.log:
                     self.log.writerow(sample.values())
                 return sample
+            self.handle(kind, fields)
         except ValueError:
             pass  # a damaged line; the next one comes 10 ms later
         return None
+
+    def handle(self, kind, fields):
+        """The lines every firmware sends: status, refused, switched off."""
+        if kind == "O":
+            motor, reason = fields[0], fields[1]
+            raise BoardError(f"all motors off: {reason}" + (f" (motor {motor})" if motor != "0" else ""))
+        if kind == "?":
+            raise RefusedError("the board refused the command")
+        if kind == "I" and len(fields) == 5:
+            self.status = Status(*[int(field) for field in fields])

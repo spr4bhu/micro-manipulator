@@ -37,6 +37,7 @@ scripts/setup.sh         # installs ESP-IDF 5.5 and the Python package; safe to 
 scripts/encoders.sh flash  && scripts/encoders.sh turn     # test the encoders by hand
 scripts/calibrate.sh flash && scripts/calibrate.sh run     # calibrate, saved on the ESP32
 scripts/servo.sh flash     && scripts/servo.sh sweep       # move in closed loop
+scripts/stage.sh flash     && scripts/stage.sh grow        # rods on: move the stage in x, y and z
 ```
 
 See [docs/scripts.md](docs/scripts.md) for every command.
@@ -46,10 +47,10 @@ See [docs/scripts.md](docs/scripts.md) for every command.
 | Folder | What it is |
 |---|---|
 | [docs](docs) | The [guide](docs/guide.md) and [every command](docs/scripts.md) |
-| [firmware](firmware) | Three ESP-IDF apps and their shared components |
+| [firmware](firmware) | Four ESP-IDF apps and their shared components |
 | [hardware](hardware) | STL files, CAD source, PCB and component list |
 | [micromanipulator](micromanipulator) | Python package that talks to the board |
-| [scripts](scripts) | Setup, flashing, calibration and motor tests |
+| [scripts](scripts) | Setup, flashing, calibration, motor tests and moving the stage |
 
 ## Contributors
 

@@ -1,5 +1,6 @@
 # What the scripts print and ask, and where they save their logs.
 import os
+import select
 import sys
 import time
 
@@ -24,6 +25,34 @@ def ask(text):
 
         termios.tcflush(sys.stdin, termios.TCIFLUSH)
     input(text)
+
+
+class Keyboard:
+    """Reads single keys while the motors go on: `with Keyboard() as keyboard: keyboard.key()`."""
+
+    ARROWS = {"\x1b[A": "up", "\x1b[B": "down", "\x1b[C": "right", "\x1b[D": "left"}
+
+    def __enter__(self):
+        if not sys.stdin.isatty():
+            raise RuntimeError("run this in a terminal window: it reads the keyboard")
+        import termios
+        import tty
+
+        self.settings = termios.tcgetattr(sys.stdin)
+        tty.setcbreak(sys.stdin)
+        return self
+
+    def __exit__(self, *error):
+        import termios
+
+        termios.tcsetattr(sys.stdin, termios.TCSADRAIN, self.settings)
+
+    def key(self):
+        """Returns the key that was pressed ("enter", "up", "a", ...), or None."""
+        if not select.select([sys.stdin], [], [], 0)[0]:
+            return None
+        pressed = os.read(sys.stdin.fileno(), 16).decode(errors="replace")
+        return self.ARROWS.get(pressed, "enter" if pressed[:1] in "\r\n" else pressed[:1])
 
 
 def log_path(name):

@@ -12,6 +12,7 @@
 #define LEAD_MAX    1.8f
 #define OFF_DEG     1.5f        /* fault when further from where it should be, for OFF_S */
 #define OFF_S       0.05f
+#define TURN_DEG    0.005f
 
 static float clamp(float v, float lim)
 {
@@ -29,6 +30,8 @@ void servo_start(servo_t *s, const calib_t *h, int32_t counts, uint32_t epoch)
     s->field = s->goal = s->target = h->p + h->offset;
     enc_table_eval(s->table, counts, &s->pos);
     s->pos_f = s->pos;
+    s->turn = s->goal;
+    s->off_deg = OFF_DEG;
     s->state = SERVO_ON;
 }
 
@@ -48,24 +51,35 @@ static void fault(servo_t *s, servo_fault_t f)
     s->fault = f;
 }
 
-/* one step along the smooth way: limited speed and acceleration, no overshoot */
-static void advance(servo_t *s, float dt)
+void smooth_step(float *at, float *vel, float target, float speed, float accel, float dt)
 {
-    const float left = s->target - s->goal;
-    if (fabsf(left) < 1e-5f && fabsf(s->vel) <= ACCEL * dt) {
-        s->goal = s->target;
-        s->vel = 0;
+    const float left = target - *at;
+    if (fabsf(left) < 1e-5f && fabsf(*vel) <= accel * dt) {
+        *at = target;
+        *vel = 0;
         return;
     }
     /* fastest speed from which it can still stop in time, allowing for the step length */
-    const float a = ACCEL * dt / 2, most = fminf(s->speed, sqrtf(a * a + 2 * ACCEL * fabsf(left)) - a);
+    const float a = accel * dt / 2, most = fminf(speed, sqrtf(a * a + 2 * accel * fabsf(left)) - a);
     const float want = copysignf(most, left);
-    s->vel += clamp(want - s->vel, ACCEL * dt);
-    if (fabsf(s->vel * dt) >= fabsf(left) && s->vel * left > 0) {
-        s->goal = s->target;
-        s->vel = 0;
+    *vel += clamp(want - *vel, accel * dt);
+    if (fabsf(*vel * dt) >= fabsf(left) && *vel * left > 0) {
+        *at = target;
+        *vel = 0;
     } else {
-        s->goal += s->vel * dt;
+        *at += *vel * dt;
+    }
+}
+
+void servo_follow(servo_t *s, float goal, float dt)
+{
+    s->follow = true;
+    s->vel = (goal - s->goal) / dt;
+    s->goal = s->target = goal;
+    /* friction changes sides only after a real reversal, not while a motor is almost standing still */
+    if (fabsf(goal - s->turn) > TURN_DEG) {
+        s->dir = goal > s->turn ? 1 : -1;
+        s->turn = goal - (float)s->dir * TURN_DEG;
     }
 }
 
@@ -83,10 +97,12 @@ void servo_tick(servo_t *s, float dt, bool online, int32_t counts, uint32_t epoc
         return;
     }
     s->pos_f += (s->pos - s->pos_f) * fminf(1, 6.2831853f * SMOOTH_HZ * dt);
-    advance(s, dt);
+    if (!s->follow) {
+        smooth_step(&s->goal, &s->vel, s->target, s->speed, ACCEL, dt);
+    }
 
     if (s->vel != 0) {
-        s->dir = s->vel > 0 ? 1 : -1;
+        s->dir = s->follow ? s->dir : s->vel > 0 ? 1 : -1;
         s->rest = false;
     }
     s->push += clamp((float)s->dir * s->lag - s->push, PUSH_RATE * dt);
@@ -100,7 +116,7 @@ void servo_tick(servo_t *s, float dt, bool online, int32_t counts, uint32_t epoc
     }
     s->field = s->pos + clamp(s->goal + s->push + s->corr - s->pos, LEAD_MAX);
 
-    s->off_s = fabsf(s->goal - s->pos) > OFF_DEG ? s->off_s + dt : 0;
+    s->off_s = fabsf(s->goal - s->pos) > s->off_deg ? s->off_s + dt : 0;
     if (s->off_s > OFF_S) {
         fault(s, SF_FOLLOW);
     }

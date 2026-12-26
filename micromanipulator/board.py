@@ -11,6 +11,10 @@ class BoardError(RuntimeError):
     pass
 
 
+class RefusedError(BoardError):
+    """The board did not take the command. The motors hold on."""
+
+
 class Board:
     """The ESP32 over USB. Commands and replies are lines of text."""
 

@@ -9,11 +9,12 @@ Run them from the repo folder.
 | [`encoders.sh`](#encoderssh) | Tests the encoders | off |
 | [`calibrate.sh`](#calibratesh) | Calibrates the motors | move |
 | [`servo.sh`](#servosh) | Tests the closed loop | move |
+| [`stage.sh`](#stagesh) | Moves the stage in x, y and z | move |
 
-`encoders.sh`, `calibrate.sh` and `servo.sh` each need their own firmware. Load it once with `flash` before you use that script.
+`encoders.sh`, `calibrate.sh`, `servo.sh` and `stage.sh` each need their own firmware. Load it once with `flash` before you use that script.
 
 Anything that moves a motor says so first and waits for ENTER. **Ctrl-C or the BOOT button stops the motors.** Take the rods off
-for every test that moves them.
+for `calibrate.sh` and `servo.sh`; `stage.sh` is for when they are on.
 
 Each check prints PASS or FAIL with the measured value and its limit. The data is saved in `logs/`.
 
@@ -32,6 +33,7 @@ Safe to run again: it skips what is already there.
 scripts/flash.sh 1_encoders
 scripts/flash.sh 2_calibrate
 scripts/flash.sh 3_servo
+scripts/flash.sh 4_stage
 ```
 
 `scripts/encoders.sh flash` is short for the first one, and so on. The calibration stays on the ESP32 when you load another app.
@@ -108,19 +110,45 @@ Calibrate again whenever you move a horn, a magnet or an encoder. `check` is the
 | Holds still | The reading moves 0.02° at most |
 | Loop | The ESP32 did not miss a single one of its 1000 corrections a second |
 
+## stage.sh
+
+Turn the horns roughly to the middle by hand before you switch on: each within 28°. If one reads far off, the script asks you to look.
+
+| Command | What it does |
+|---|---|
+| `flash` | Loads `4_stage` |
+| `look` | Shows the encoders and the horn angles, motors off |
+| `centre` | Finds the horns, takes the stage to the middle and holds for 10 s |
+| `grow` | Goes round a box of ±0.5 mm, then 1, 2, 3, 4 and 5 mm, and asks before each bigger one |
+| `move x y z` | Goes to one place, in mm from the middle, and holds there |
+
+Every command except `look` starts like `centre`. **Any key during a move switches the motors off.** Moves stay within ±0.5 mm;
+`--box n` allows more, up to ±5 mm.
+
+Motor 1 moves x, motor 2 y, motor 3 z. All three horns in the middle is 0, 0, 0. The positions come from the encoders on the horns: a rod
+that has come off its ball does not show, so watch the balls.
+
+The size of the machine is in `firmware/components/core/geometry.h`. Put the length of your own rods there.
+
+| Check | Passes when |
+|---|---|
+| Holds still | No horn moves more than 0.05° |
+| Arrives, largest good box | Within 0.02 mm |
+
 ## Your own moves
 
-With `3_servo` loaded and the motors calibrated, save this as `move.py`:
+With `4_stage` loaded and the motors calibrated, save this as `move.py`:
 
 ```python
-from micromanipulator.stage import Stage
+from micromanipulator.manipulator import Manipulator
 
-stage = Stage()
+stage = Manipulator()
 stage.connect()
 try:
-    stage.home()                          # finds the left stops, then goes to the middle
-    stage.move({1: 30.0, 2: 45.0})        # motor: degrees, 5 to 79
-    stage.move({3: 60.0}, speed=10)       # degrees per second
+    stage.start()                         # finds the horns
+    stage.move_to(0, 0, 0)                # mm from the middle
+    stage.set_box(2)                      # allows moves up to 2 mm each way
+    stage.move_to(1.5, 0, -0.5, speed=1)  # mm per second
 finally:
     stage.disconnect()                    # motors off
 ```
